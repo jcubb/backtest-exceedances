@@ -248,12 +248,16 @@ select, input[type=search] { font: inherit; color: var(--ink); background: var(-
 .tile .l { color: var(--ink2); font-size: 12px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
-th, td { padding: 6px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
+th, td { padding: 6px 7px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); }
 th { position: sticky; top: 0; background: var(--surface); color: var(--ink2); font-weight: 600; font-size: 12px; z-index: 1; }
 th.c { text-align: center; }
 th.grp { text-align: center; border-bottom: 2px solid var(--line); }
 th.sortable { cursor: pointer; } th.sortable:hover { color: var(--ink); }
 td.t, th.t { text-align: left; }
+/* long benchmark names wrap to at most two smaller lines (full name on hover), so the row height
+   stays that of the two-line strategy cell and the table needs no horizontal scrolling */
+td.bench { white-space: normal; width: 210px; min-width: 210px; max-width: 210px; font-size: 12px; line-height: 1.25; }
+td.bench > div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 thead tr:nth-child(2) th { top: var(--h1top, 0px); }
 td.sep, th.sep { border-left: 1px solid var(--line); }
 tr.row { cursor: pointer; } tr.row:hover { background: var(--hover); } tr.row.sel { background: var(--sel); }
@@ -475,7 +479,7 @@ function render() {
   const rowHtml = ({s, e}) => {
     let h = `<tr class="row${S.sel === s.key ? " sel" : ""}" data-key="${esc(s.key)}">`
       + `<td class="t">${esc(s.label)}<div class="small">${esc(s.key)}${s.in_master ? " · " + esc(s.vehicle) + " · PM " + esc(s.pm) : " · no master row"}</div></td>`
-      + `<td class="t">${esc(s.benchmark)}</td>`
+      + `<td class="t bench" title="${esc(s.benchmark)}"><div>${esc(s.benchmark)}</div></td>`
       + `<td class="sep muted">${rng(s.alpha_low, s.alpha_high)}</td><td class="muted">${rng(s.te_low, s.te_high)}</td>`;
     for (const p of D.pairs) {
       const c = e.c[p];
@@ -680,13 +684,15 @@ if __name__ == "__main__":
         ("EM_VAL_SMA", "SMA", "Emerging Markets Value", "Emerging Markets Value SMA", "MSCI EM", "E. Novak", .020, .009, .0002),
         ("EM_CORE_ETF", "ETF", "Emerging Markets Core", "Emerging Markets Core ETF", "MSCI EM", "E. Novak", .011, .003, .0005),
     ]
+    BENCH_NAME = {"MSCI EM": "MSCI Emerging Markets Investable Market Index (Net Return USD)",  # 62 chars
+                  "Russell 2000": "Russell 2000 Index (Total Return, USD)"}
     port, br, rows = {}, {}, []
     for k, veh, sn, mk, b, pm, br_te, p_te, a in specs:
         br[f"BR_{k}"] = bench[b] + rng.normal(a * 0.8, br_te, n)
         port[f"P_{k}"] = br[f"BR_{k}"] + rng.normal(a * 0.3, p_te, n)
         te_mid = (br_te ** 2 + p_te ** 2) ** 0.5 * 12 ** 0.5
         rows.append({"strategy": k, "VehicleTypes": veh, "StrategyName": sn, "Marketing Name": mk,
-                     "Benchmark Name": b, "PMName": pm,
+                     "Benchmark Name": BENCH_NAME.get(b, b), "PMName": pm,
                      "alpha_low": -0.005, "alpha_high": round(0.03 if sn.endswith("Value") else 0.02, 3),
                      "te_low": round(te_mid * 0.6, 3), "te_high": round(te_mid * 1.25, 3)})
     port, br = pd.DataFrame(port, dates), pd.DataFrame(br, dates)
