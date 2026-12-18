@@ -240,6 +240,13 @@ h1 { font-size: 20px; margin: 0 0 2px; }
 .controls label { display: flex; flex-direction: column; gap: 3px; color: var(--ink2); font-size: 12px; }
 select, input[type=search] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
   border-radius: 6px; padding: 5px 8px; min-width: 120px; }
+/* exception filters: one boxed group for TE, one for z, on their own row */
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 0 0 10px; }
+.fgroup { display: flex; align-items: center; gap: 2px 14px; flex-wrap: wrap; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; }
+.fgroup .fl { font-size: 12px; font-weight: 600; color: var(--ink2); padding-right: 12px; border-right: 1px solid var(--line); }
+.fgroup .chk { display: flex; padding-bottom: 0; font-size: 12px; }
+.fgroup .chk.all { padding-left: 12px; border-left: 1px solid var(--line); }
 .chk { flex-direction: row !important; align-items: center; gap: 6px !important; color: var(--ink) !important; padding-bottom: 6px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 4px 0 14px; }
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px;
@@ -308,10 +315,8 @@ footer { color: var(--ink2); font-size: 12px; margin-top: 14px; line-height: 1.5
     <label>TE method <select id="method"></select></label>
     <label>Group by <select id="grp"></select></label>
     <label>Search <input id="q" type="search" placeholder="Name, PM, benchmark…"></label>
-    <label class="chk" title="P − B TE outside its band, or P − B |z| over the threshold"><input id="excpb" type="checkbox"> P − B exceptions</label>
-    <label class="chk" title="BR − B TE outside its band, or BR − B |z| over the threshold"><input id="excbr" type="checkbox"> BR − B exceptions</label>
-    <label class="chk" title="Any TE or z flag on any pair"><input id="exc" type="checkbox"> All exceptions</label>
   </div>
+  <div class="filters" id="filters"></div>
   <div class="tiles" id="tiles"></div>
   <div class="panel tablewrap"><table id="tbl"></table><footer id="foot"></footer></div>
   <div class="panel detail dock" id="detail"><div class="empty">Select a strategy row to see its history.</div></div>
@@ -336,7 +341,7 @@ const PAIR_VAR = {port_vs_bench: "--s1", buyrange_vs_bench: "--s2", port_vs_buyr
 const css = v => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
 const $ = id => document.getElementById(id);
 const S = {asof: D.dates.length - 1, hz: D.z_horizons[D.z_horizons.length - 1], method: D.methods[0],
-           grp: "vehicle>strategy_name", q: "", exc: false, excpb: false, excbr: false, sort: null, dir: 1, sel: null,
+           grp: "vehicle>strategy_name", q: "", filt: new Set(), sort: null, dir: 1, sel: null,
            tab: "monitor", dock: true};
 // Deep dive: colour = TE method (same in all three pair charts). The palette validates 3 slots;
 // a 4th+ method reuses a hue with a dash pattern, so identity never rests on colour alone.
@@ -401,7 +406,16 @@ function initControls() {
   $("method").onchange = e => { S.method = e.target.value; render(); };
   $("grp").onchange = e => { S.grp = e.target.value; render(); };
   $("q").oninput = e => { S.q = e.target.value.toLowerCase(); render(); };
-  for (const id of ["exc", "excpb", "excbr"]) $(id).onchange = e => { S[id] = e.target.checked; render(); };
+  // filter boxes: "te:<pair>" / "z:<pair>" / "te:all" / "z:all"; a row is kept if it passes ANY ticked box
+  const box = (k, txt, tip, cls = "") => `<label class="chk ${cls}" title="${esc(tip)}"><input type="checkbox" data-f="${k}"> ${esc(txt)}</label>`;
+  const grp = (name, label, aria, pairs, tip) => `<div class="fgroup" role="group" aria-label="${esc(aria)}"><span class="fl">${esc(label)}</span>`
+    + pairs.map(p => box(`${name}:${p}`, PAIR_SHORT[p] || p, tip(PAIR_LABEL[p] || p))).join("")
+    + box(`${name}:all`, "All", tip("any pair"), "all") + `</div>`;
+  $("filters").innerHTML =
+      grp("te", "TE outside band", "Filter: TE outside band", D.band_pairs, w => `TE outside its band: ${w}`)
+    + grp("z", `|z| > ${D.z_threshold}`, `Filter: |z| over ${D.z_threshold}`, D.pairs, w => `|z| over ${D.z_threshold}: ${w}`);
+  document.querySelectorAll("#filters input").forEach(i => i.onchange = () => {
+    i.checked ? S.filt.add(i.dataset.f) : S.filt.delete(i.dataset.f); render(); });
   const w = [];
   if (D.n_missing) w.push(`${D.n_missing} of ${D.strategies.length} strategies ${D.n_missing === 1 ? "has" : "have"} no portfolio_master row `
     + `(shown as “(no master row)” and labelled by strategy key), e.g. ${D.missing_examples.map(esc).join(", ")}. `
@@ -451,10 +465,11 @@ function render() {
   if (S.q) rows = rows.filter(({s}) => [s.key, s.label, s.strategy_name, s.pm, s.benchmark, s.vehicle, s.mashup]
                                         .join(" ").toLowerCase().includes(S.q));
   // exception filters: a row is kept if it passes ANY ticked box
-  const pairExc = (r, p) => { const c = r.e.c[p]; return !!c && ((c.tb && c.tb.sev > 0) || c.za); };
-  const keep = [S.exc && (r => r.e.sev > 0), S.excpb && (r => pairExc(r, "port_vs_bench")),
-                S.excbr && (r => pairExc(r, "buyrange_vs_bench"))].filter(Boolean);
-  if (keep.length) rows = rows.filter(r => keep.some(f => f(r)));
+  // exception filters: TE out of band / |z| over threshold, per pair or on any pair; ticked boxes combine with OR
+  const hit = (r, kind, p) => { const c = r.e.c[p]; return !!c && (kind === "te" ? !!(c.tb && c.tb.sev > 0) : c.za); };
+  const pass = (r, f) => { const [kind, p] = f.split(":");
+    return p === "all" ? (kind === "te" ? D.band_pairs : D.pairs).some(q => hit(r, kind, q)) : hit(r, kind, p); };
+  if (S.filt.size) rows = rows.filter(r => [...S.filt].some(f => pass(r, f)));
 
   COLS.length = 0;
   COLS.push(["name", r => r.s.label], ["bench", r => r.s.benchmark]);
