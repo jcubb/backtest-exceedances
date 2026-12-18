@@ -37,7 +37,7 @@ DEFAULT_FIELDS: dict[str, str | None] = {
     "vehicle": "VehicleTypes",
     "strategy_name": "StrategyName",
     "marketing": "Marketing Name",
-    "benchmark": "BenchmarkName",
+    "benchmark": "Benchmark Name",
     "mashup": None,          # column holding the marketing+benchmark mashup; None -> built as "Marketing | Benchmark"
     "pm": "PMName",
     "alpha_low": "alpha_low",
@@ -453,9 +453,9 @@ function render() {
   if (keep.length) rows = rows.filter(r => keep.some(f => f(r)));
 
   COLS.length = 0;
-  COLS.push(["name", r => r.s.label], ["pm", r => r.s.pm], ["bench", r => r.s.benchmark]);
-  let h1 = `<tr><th class="t" colspan="3"></th><th class="grp sep" colspan="2">bands (ann.)</th>`;
-  let h2 = `<tr><th class="t sortable" data-k="name">Strategy</th><th class="t sortable" data-k="pm">PM</th>`
+  COLS.push(["name", r => r.s.label], ["bench", r => r.s.benchmark]);
+  let h1 = `<tr><th class="t" colspan="2"></th><th class="grp sep" colspan="2">bands (ann.)</th>`;
+  let h2 = `<tr><th class="t sortable" data-k="name">Strategy</th>`
          + `<th class="t sortable" data-k="bench">Benchmark</th><th class="sep c">alpha</th><th class="c">TE</th>`;
   for (const p of D.pairs) {
     h1 += `<th class="grp sep" colspan="3">${PAIR_LABEL[p] || p}</th>`;
@@ -471,11 +471,11 @@ function render() {
       if (x == null) return 1; if (y == null) return -1;
       return (x < y ? -1 : x > y ? 1 : 0) * S.dir; });
   }
-  const ncol = 5 + 3 * D.pairs.length;
+  const ncol = 4 + 3 * D.pairs.length;
   const rowHtml = ({s, e}) => {
     let h = `<tr class="row${S.sel === s.key ? " sel" : ""}" data-key="${esc(s.key)}">`
-      + `<td class="t">${esc(s.label)}<div class="small">${esc(s.key)}${s.in_master ? " · " + esc(s.vehicle) : " · no master row"}</div></td>`
-      + `<td class="t">${esc(s.pm)}</td><td class="t">${esc(s.benchmark)}</td>`
+      + `<td class="t">${esc(s.label)}<div class="small">${esc(s.key)}${s.in_master ? " · " + esc(s.vehicle) + " · PM " + esc(s.pm) : " · no master row"}</div></td>`
+      + `<td class="t">${esc(s.benchmark)}</td>`
       + `<td class="sep muted">${rng(s.alpha_low, s.alpha_high)}</td><td class="muted">${rng(s.te_low, s.te_high)}</td>`;
     for (const p of D.pairs) {
       const c = e.c[p];
@@ -686,7 +686,7 @@ if __name__ == "__main__":
         port[f"P_{k}"] = br[f"BR_{k}"] + rng.normal(a * 0.3, p_te, n)
         te_mid = (br_te ** 2 + p_te ** 2) ** 0.5 * 12 ** 0.5
         rows.append({"strategy": k, "VehicleTypes": veh, "StrategyName": sn, "Marketing Name": mk,
-                     "BenchmarkName": b, "PMName": pm,
+                     "Benchmark Name": b, "PMName": pm,
                      "alpha_low": -0.005, "alpha_high": round(0.03 if sn.endswith("Value") else 0.02, 3),
                      "te_low": round(te_mid * 0.6, 3), "te_high": round(te_mid * 1.25, 3)})
     port, br = pd.DataFrame(port, dates), pd.DataFrame(br, dates)
